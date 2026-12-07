@@ -89,6 +89,10 @@ var BS_NUMBER = new i18n.phonenumbers.PhoneNumber();
 BS_NUMBER.setCountryCode(1);
 BS_NUMBER.setNationalNumber(2423651234);
 
+/** @type {!i18n.phonenumbers.PhoneNumber} */
+var CO_FIXED_LINE = new i18n.phonenumbers.PhoneNumber();
+CO_FIXED_LINE.setCountryCode(57);
+CO_FIXED_LINE.setNationalNumber(6012345678);
 
 // Note that this is the same as the example number for DE in the metadata.
 /** @type {!i18n.phonenumbers.PhoneNumber} */
@@ -535,6 +539,17 @@ function testGetNationalSignificantNumber() {
   assertEquals('', phoneUtil.getNationalSignificantNumber(emptyNumber));
 }
 
+function testGetNationalSignificantNumber_CapsLeadingZeros() {
+  /** @type {!i18n.phonenumbers.PhoneNumber} */
+  var number = new i18n.phonenumbers.PhoneNumber();
+  number.setCountryCode(1);
+  number.setNationalNumber(650);
+  number.setItalianLeadingZero(true);
+  number.setNumberOfLeadingZeros(2147483647);
+  assertEquals('0000000000650',
+               phoneUtil.getNationalSignificantNumber(number));
+}
+
 function testGetNationalSignificantNumber_ManyLeadingZeros() {
   /** @type {!i18n.phonenumbers.PhoneNumber} */
   var number = new i18n.phonenumbers.PhoneNumber();
@@ -670,6 +685,18 @@ function testFormatUSNumber() {
   assertEquals(
       '000-000-0000', phoneUtil.format(US_SPOOF_WITH_RAW_INPUT, PNF.NATIONAL));
   assertEquals('0', phoneUtil.format(US_SPOOF, PNF.NATIONAL));
+}
+
+function testFormatAUShortCodeNumber() {
+  const auShortCodeNumber = phoneUtil.parse("000", RegionCode.AU);
+  const PNF = i18n.phonenumbers.PhoneNumberFormat;
+  assertEquals('+61000', phoneUtil.format(auShortCodeNumber, PNF.E164));
+  
+  const pgShortCodeNumber = new i18n.phonenumbers.PhoneNumber();
+  pgShortCodeNumber.setCountryCode(675);
+  pgShortCodeNumber.setNationalNumber(0);
+  pgShortCodeNumber.setRawInput('+675000');
+  assertEquals('+675000', phoneUtil.format(pgShortCodeNumber, PNF.E164));
 }
 
 function testFormatBSNumber() {
@@ -892,7 +919,7 @@ function testFormatOutOfCountryWithPreferredIntlPrefix() {
   assertEquals(
       '0011 39 02 3661 8300',
       phoneUtil.formatOutOfCountryCallingNumber(IT_NUMBER, RegionCode.AU));
-      
+
   // Testing preferred international prefixes with ~ are supported (designates
   // waiting).
   assertEquals(
@@ -1103,6 +1130,9 @@ function testFormatWithPreferredCarrierCode() {
 function testFormatNumberForMobileDialing() {
   // Numbers are normally dialed in national format in-country, and
   // international format from outside the country.
+  assertEquals(
+      '6012345678',
+      phoneUtil.formatNumberForMobileDialing(CO_FIXED_LINE, RegionCode.CO, false));
   assertEquals(
       '030123456',
       phoneUtil.formatNumberForMobileDialing(DE_NUMBER, RegionCode.DE, false));
@@ -2811,11 +2841,6 @@ function testParseNationalNumber() {
       'tel:253-0000;phone-context=www.google.com', RegionCode.US)));
   assertTrue(US_LOCAL_NUMBER.equals(phoneUtil.parse(
       'tel:253-0000;isub=12345;phone-context=www.google.com', RegionCode.US)));
-  // This is invalid because no "+" sign is present as part of phone-context.
-  // The phone context is simply ignored in this case just as if it contains a
-  // domain.
-  assertTrue(US_LOCAL_NUMBER.equals(phoneUtil.parse(
-      'tel:2530000;isub=12345;phone-context=1-650', RegionCode.US)));
   assertTrue(US_LOCAL_NUMBER.equals(phoneUtil.parse(
       'tel:2530000;isub=12345;phone-context=1234.com', RegionCode.US)));
 
@@ -2854,6 +2879,60 @@ function testParseNationalNumber() {
   shortNumber.setNationalNumber(123456);
   shortNumber.setItalianLeadingZero(true);
   assertTrue(shortNumber.equals(phoneUtil.parse('0123456', RegionCode.GB)));
+}
+
+function testParseRfc3966PhoneContextDomain() {
+  /** @type {!Array<string>} */
+  var validInputs = [
+    'tel:253-0000;phone-context=a-b.example.com',
+    'tel:253-0000;phone-context=a--b.example.com',
+    'tel:253-0000;phone-context=example.c1',
+    'tel:253-0000;phone-context=example.b2b',
+    'tel:253-0000;phone-context=sub.example.a1-b2',
+    'tel:253-0000;phone-context=example.xn--p1ai',
+    'tel:253-0000;phone-context=a.b',
+    'tel:253-0000;phone-context=www.google.com.'
+  ];
+  for (var i = 0; i < validInputs.length; i++) {
+    assertTrue(US_LOCAL_NUMBER.equals(
+        phoneUtil.parse(validInputs[i], RegionCode.US)));
+  }
+  /** @type {!goog.string.StringBuffer} */
+  var repeatedLabels = new goog.string.StringBuffer('tel:253-0000;phone-context=');
+  for (i = 0; i < 30; i++) {
+    repeatedLabels.append('aa.');
+  }
+  repeatedLabels.append('aa!');
+  /** @type {!goog.string.StringBuffer} */
+  var repeatedHyphens =
+      new goog.string.StringBuffer('tel:253-0000;phone-context=');
+  for (i = 0; i < 30; i++) {
+    repeatedHyphens.append('a-');
+  }
+  repeatedHyphens.append('a!');
+  /** @type {!Array<string>} */
+  var invalidInputs = [
+    'tel:253-0000;phone-context=-example.com',
+    'tel:253-0000;phone-context=example-.com',
+    'tel:253-0000;phone-context=example.-com',
+    'tel:253-0000;phone-context=example.com-',
+    'tel:253-0000;phone-context=.example.com',
+    'tel:253-0000;phone-context=example..com',
+    'tel:253-0000;phone-context=example.123',
+    'tel:253-0000;phone-context=example.1a',
+    repeatedLabels.toString(),
+    repeatedHyphens.toString()
+  ];
+  for (i = 0; i < invalidInputs.length; i++) {
+    try {
+      phoneUtil.parse(invalidInputs[i], RegionCode.US);
+      fail('Should have failed to parse: ' + invalidInputs[i]);
+    } catch (e) {
+      assertEquals(
+          'Wrong error type stored in exception.',
+          i18n.phonenumbers.Error.NOT_A_NUMBER, e.message);
+    }
+  }
 }
 
 function testParseNumberWithAlphaCharacters() {
@@ -3323,20 +3402,19 @@ function testFailedParseOnInvalidNumbers() {
     /** @type {string} */
     var invalidRfcPhoneContext = 'tel:555-1234;phone-context=1-331';
     phoneUtil.parse(invalidRfcPhoneContext, RegionCode.ZZ);
-    fail('"Unknown" region code not allowed: should fail.');
+    fail('phone-context is missing "+" sign: should fail.');
   } catch (e) {
     // Expected this exception.
     assertEquals(
         'Wrong error type stored in exception.',
-        i18n.phonenumbers.Error.INVALID_COUNTRY_CODE, e.message);
+        i18n.phonenumbers.Error.NOT_A_NUMBER, e.message);
   }
   try {
     // Only the phone-context symbol is present, but no data.
     invalidRfcPhoneContext = ';phone-context=';
     phoneUtil.parse(invalidRfcPhoneContext, RegionCode.ZZ);
     fail(
-        'Should have thrown an exception, no valid country calling code ' +
-        'present.');
+        'phone-context can\'t be empty: should fail.');
   } catch (e) {
     // Expected.
     assertEquals(
@@ -3783,6 +3861,68 @@ function testParseItalianLeadingZeros() {
   threeZeros.setItalianLeadingZero(true);
   threeZeros.setNumberOfLeadingZeros(3);
   assertTrue(threeZeros.equals(phoneUtil.parse('0000', RegionCode.AU)));
+}
+
+function testParseWithPhoneContext() {
+  // context    = ";phone-context=" descriptor
+  // descriptor = domainname / global-number-digits
+
+  // Valid global-phone-digits
+  assertTrue(NZ_NUMBER.equals(
+      phoneUtil.parse("tel:033316005;phone-context=+64", RegionCode.ZZ)));
+  assertTrue(NZ_NUMBER.equals(phoneUtil.parse(
+      "tel:033316005;phone-context=+64;{this isn't part of phone-context anymore!}",
+      RegionCode.ZZ)));
+  /** @type {!i18n.phonenumbers.PhoneNumber} */
+  var nzFromPhoneContext = new i18n.phonenumbers.PhoneNumber();
+  nzFromPhoneContext.setCountryCode(64);
+  nzFromPhoneContext.setNationalNumber(3033316005);
+  assertTrue(nzFromPhoneContext.equals(
+      phoneUtil.parse("tel:033316005;phone-context=+64-3", RegionCode.ZZ)));
+  /** @type {!i18n.phonenumbers.PhoneNumber} */
+  var brFromPhoneContext = new i18n.phonenumbers.PhoneNumber();
+  brFromPhoneContext.setCountryCode(55);
+  brFromPhoneContext.setNationalNumber(5033316005);
+  assertTrue(brFromPhoneContext.equals(
+      phoneUtil.parse("tel:033316005;phone-context=+(555)", RegionCode.ZZ)));
+  /** @type {!i18n.phonenumbers.PhoneNumber} */
+  var usFromPhoneContext = new i18n.phonenumbers.PhoneNumber();
+  usFromPhoneContext.setCountryCode(1);
+  usFromPhoneContext.setNationalNumber(23033316005);
+  assertTrue(usFromPhoneContext.equals(
+      phoneUtil.parse("tel:033316005;phone-context=+-1-2.3()", RegionCode.ZZ)));
+
+  // Valid domainname
+  assertTrue(NZ_NUMBER.equals(
+      phoneUtil.parse("tel:033316005;phone-context=abc.nz", RegionCode.NZ)));
+  assertTrue(NZ_NUMBER.equals(
+      phoneUtil.parse("tel:033316005;phone-context=www.PHONE-numb3r.com",
+          RegionCode.NZ)));
+  assertTrue(NZ_NUMBER.equals(
+      phoneUtil.parse("tel:033316005;phone-context=a", RegionCode.NZ)));
+  assertTrue(NZ_NUMBER.equals(
+      phoneUtil.parse("tel:033316005;phone-context=3phone.J.", RegionCode.NZ)));
+  assertTrue(NZ_NUMBER.equals(
+      phoneUtil.parse("tel:033316005;phone-context=a--z", RegionCode.NZ)));
+
+  // Invalid descriptor
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=+");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=64");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=++64");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=+abc");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=.");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=3phone");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=a-.nz");
+  assertThrowsForInvalidPhoneContext("tel:033316005;phone-context=a{b}c");
+}
+
+function assertThrowsForInvalidPhoneContext(numberToParse) {
+  try {
+    phoneUtil.parse(numberToParse, RegionCode.ZZ);
+  } catch (e) {
+    assertEquals(i18n.phonenumbers.Error.NOT_A_NUMBER, e.message);
+  }
 }
 
 function testCountryWithNoNumberDesc() {
